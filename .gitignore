@@ -1,0 +1,25 @@
+git add .
+.env
+
+
+venv/
+env/
+
+
+__pycache__/
+*.pyc
+*.py[cod]
+*$py.class
+
+
+bike-e5-base-custom/
+myutils/
+
+
+mongo_backup/
+media/
+bot_debug.log*
+
+
+.vscode/
+.idea/

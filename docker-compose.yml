@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: crm_mongo
+    restart: always
+    ports:
+      - "27017:27017" # Оставляем порт открытым, чтобы ты мог подключаться через Compass
+    volumes:
+      - mongo_data:/data/db # Жесткий диск для базы данных
+
+  redis:
+    image: redis:alpine
+    container_name: crm_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  bot:
+    build: .
+    container_name: crm_bot
+    restart: always
+    depends_on:
+      - mongodb
+      - redis
+    env_file:          # <-- ДОБАВЛЯЕМ ЭТО
+      - .env
+    environment:
+      # Задаем переменные, чтобы бот стучался в контейнеры, а не в никуда
+      - MONGO_URI=mongodb://mongodb:27017/telegram_bot
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./logs:/app/logs
+      - hf_cache:/root/.cache/huggingface
+
+volumes:
+  mongo_data:
+  redis_data:
+  hf_cache:
