@@ -1,5 +1,6 @@
 from typing import Dict, Any, List
 from texts import * 
+from utils.deduplication.norm_hours import get_smart_kpi_total, USE_SMART_KPI
 
 # генерация наряда
 def format_ticket_text(data: Dict[str, Any], highlight_works: List[str] = None) -> str:
@@ -45,7 +46,7 @@ def format_ticket_text(data: Dict[str, Any], highlight_works: List[str] = None) 
     s += TEXT_TICKET_WORKS_TITLE
     
     order_lines = data.get("order_lines", [])
-    total_time = 0.0
+    raw_total_time = 0.0
 
     if not order_lines:
         s += TEXT_TICKET_WORKS_EMPTY
@@ -55,12 +56,12 @@ def format_ticket_text(data: Dict[str, Any], highlight_works: List[str] = None) 
             work_name = line.get("work_name", TEXT_WORK_UNKNOWN)
             n_time = float(line.get("norm_time", 0.0))
             spares = line.get("attached_spares", [])
-            total_time += n_time
+            raw_total_time += n_time
 
             count = works_count.get(work_name, 1)
             work_disp = work_name if count == 1 else f"{work_name} ({count}x)"
             
-            # Подсветка новых рабо
+            # Подсветка новых работ
             if work_name in highlight_works:
                 s += f"▫️ <b>{work_disp}</b> ⚡️\n"
             else:
@@ -70,8 +71,8 @@ def format_ticket_text(data: Dict[str, Any], highlight_works: List[str] = None) 
                 char = "└" if i == len(spares) - 1 else "├"
                 s += f"     {char} ⚙️ <i>{spare}</i>\n"
 
-    if total_time == 0 and data.get("norm_time"):
-        total_time = sum(float(t) for t in data["norm_time"])
+    if raw_total_time == 0 and data.get("norm_time"):
+        raw_total_time = sum(float(t) for t in data["norm_time"])
 
     comment = data.get("comment")
     if comment:
@@ -80,5 +81,19 @@ def format_ticket_text(data: Dict[str, Any], highlight_works: List[str] = None) 
     else:
         s += f"\n💡 <i>Свайпни по этому сообщению, чтобы добавить коммент</i>\n"
 
-    s += TEXT_TICKET_TOTAL_HOURS.format(hours=round(total_time, 1))
+    # 🧠 ВНЕДРЕНИЕ SHADOW MODE ДЛЯ SMART KPI
+    if USE_SMART_KPI and order_lines:
+        kpi_data = get_smart_kpi_total(order_lines)
+        smart_total = kpi_data["total"]
+        savings = kpi_data["savings"]
+        
+        if smart_total < raw_total_time:
+            # Считаем, какой процент "воздуха" мы убрали
+            fraud_pct = round((savings / raw_total_time) * 100)
+            s += f"\n📊 <b>Норма-часы: <s>{round(raw_total_time, 1)}</s>  {smart_total} ч.</b>"
+        else:
+            s += f"\n📊 <b>Норма-часы: {round(raw_total_time, 1)}</b>"
+    else:
+        s += TEXT_TICKET_TOTAL_HOURS.format(hours=round(raw_total_time, 1))
+
     return s

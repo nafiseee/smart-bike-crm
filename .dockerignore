@@ -6,4 +6,5 @@ bot_debug.log*
 .env
 myutils/
 bike-e5-base-custom/
+bike-e5-small-custom/
 mongo_backup/

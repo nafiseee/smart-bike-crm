@@ -4,7 +4,7 @@ import os
 from typing import Dict, List, Any
 from decouple import config
 import json
-
+from pathlib import Path
 BOT_TOKEN: str = config("TOKEN")
 MONGO_URI: str = config("MONGO_URI", default="mongodb://localhost:27017/")
 REDIS_URL: str = config("REDIS_URL", default="redis://127.0.0.1:6379/0")
@@ -25,8 +25,7 @@ MUSIC_USERS: List[int] = [int(u_id) for u_id in config("MUSIC_USERS", default=""
 ADVANCED_MUSIC_USERS: set[int] = set(MUSIC_USERS) | {168604695, 1003927607, 933028899}
 
 
-admins_json_str = os.environ.get("STATIC_ADMINS", "{}")
-
+admins_json_str = config("STATIC_ADMINS", default="{}")
 try:
     raw_admins = json.loads(admins_json_str)
     # Превращаем ключи (ID) из строк обратно в целые числа (int)
@@ -50,5 +49,7 @@ for admin_id in STATIC_ADMINS.keys():
 
 HF_MODEL_ID: str = config("HF_MODEL_ID", default="fff5/bike-e5-base-custom-bike")
 
+BASE_DIR = Path(__file__).resolve().parent
 # Путь к локальной папке (на случай, если не хотим качать из интернета)
-LOCAL_MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "bike-e5-base-custom"))
+LOCAL_MODEL_DIR = BASE_DIR / "bike-e5-base-custom"
+

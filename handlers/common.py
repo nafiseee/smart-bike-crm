@@ -35,6 +35,9 @@ common_router = Router()
 #АВТОРИЗАЦИЯ И ГЛАВНОЕ МЕНЮ
 # =====================================================================
 
+# Вставь сюда свой сгенерированный ID
+MENU_ANIMATION_FILE_ID = "CgACAgIAAxkBAAECqt9qgg6DQmwUYS0AAY9ndoT3nAfvwn0AAjKzAALRdxBIgtlLareFln89BA"
+
 @common_router.message(Command("start"), StateFilter("*"))
 @common_router.message(F.text.in_([
     BUTTON_CANCEL_SHORT,
@@ -46,20 +49,30 @@ common_router = Router()
     BUTTON_CANCEL_NEW,
     BUTTON_CANCEL_REPAIR_NEW
 ]), StateFilter("*"))
-# главное меню
 async def hybrid_gatekeeper(event: Union[Message, CallbackQuery], state: FSMContext):
-   
     await state.clear()
-    
+    print(f"!!!!! ХЭНДЛЕР СРАБОТАЛ !!!!! ID: {event.from_user.id}")
     user_id = event.from_user.id
     msg = event.message if isinstance(event, CallbackQuery) else event
-
-    static_admin = config.STATIC_ADMINS.get(user_id)
+    print(config.STATIC_ADMINS)
+    # === ИЩЕМ АДМИНА ЖЕЛЕЗОБЕТОННО ===
+    static_admin = None
+    for key, data in config.STATIC_ADMINS.items():
+        # Сравниваем как строки, отрезая возможные пробелы
+        if str(key).strip() == str(user_id).strip():
+            static_admin = data
+            break
+    
     if static_admin:
         await state.update_data(employer_name=static_admin["name"], branch=static_admin["branch"], role=static_admin["role"], user_id=user_id)
         try:
-            await msg.answer_photo(photo=FSInputFile("media/1.jpg", filename="Снеговик"), caption=TEXT_ADMIN_GREETING.format(branch=static_admin['branch'], name=static_admin['name']), reply_markup=get_main_menu_kb(user_id, role=static_admin["role"]))
-        except FileNotFoundError:
+            await msg.answer_animation(
+                animation=MENU_ANIMATION_FILE_ID, 
+                caption=TEXT_ADMIN_GREETING.format(branch=static_admin['branch'], name=static_admin['name']), 
+                reply_markup=get_main_menu_kb(user_id, role=static_admin["role"])
+            )
+        except Exception as e:
+            logger.error(f"Ошибка анимации: {e}")
             await msg.answer(TEXT_ADMIN_GREETING.format(branch=static_admin['branch'], name=static_admin['name']), reply_markup=get_main_menu_kb(user_id, role=static_admin["role"]))
         return await state.set_state(RepairForm.client_start)
 
@@ -67,13 +80,16 @@ async def hybrid_gatekeeper(event: Union[Message, CallbackQuery], state: FSMCont
     if dynamic_mech:
         await state.update_data(employer_name=dynamic_mech["name"], branch=dynamic_mech["branch"], role="mechanic", user_id=user_id)
         try:
-            await msg.answer_photo(photo=FSInputFile("media/1.jpg", filename="Снеговик"), caption=TEXT_MECHANIC_GREETING.format(branch=dynamic_mech['branch'], name=dynamic_mech['name']), reply_markup=get_main_menu_kb(user_id, role="mechanic"))
-        except FileNotFoundError:
+            await msg.answer_animation(
+                animation=MENU_ANIMATION_FILE_ID, 
+                caption=TEXT_MECHANIC_GREETING.format(branch=dynamic_mech['branch'], name=dynamic_mech['name']), 
+                reply_markup=get_main_menu_kb(user_id, role="mechanic")
+            )
+        except Exception as e:
             await msg.answer(TEXT_MECHANIC_GREETING.format(branch=dynamic_mech['branch'], name=dynamic_mech['name']), reply_markup=get_main_menu_kb(user_id, role="mechanic"))
         return await state.set_state(RepairForm.client_start)
 
     await msg.answer(TEXT_ACCESS_DENIED.format(user_id=user_id), reply_markup=ReplyKeyboardRemove())
-
 
 # =====================================================================
 # сохранение в mongo
