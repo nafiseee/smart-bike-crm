@@ -45,8 +45,11 @@ WORK_SYNONYMS = _load_json_kb("works_synonyms.json")
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
-DF_PATH = os.path.join(BASE_DIR, "df.xlsx")
-SPARES_PATH = os.path.join(BASE_DIR, "spares.xlsx")
+DF_FILE = "df_prod.xlsx" if os.path.exists("df_prod.xlsx") else "df.xlsx"
+SPARES_FILE = "spares_prod.xlsx" if os.path.exists("spares_prod.xlsx") else "spares.xlsx"
+
+DF_PATH = os.path.join(BASE_DIR, DF_FILE)
+SPARES_PATH = os.path.join(BASE_DIR, "SPARES_FILE")
 # ЗАГРУЗКА РАБОТ df.xlsx
 try:
     df_raw = pd.read_excel(DF_PATH, header=None)
@@ -61,7 +64,7 @@ try:
     df["works"] = df["works"].astype(str).str.strip()
     df["type"] = df["type"].astype(str).str.strip()
     logger.debug(f"[EXCEL] База РАБОТ загружена (df.xlsx). В индексе: {len(df)} строк.")
-    print(df.head())
+
 except Exception as e:
     logger.debug(f"[EXCEL ERROR] Ошибка чтения df.xlsx: {e}. Читаем works_norm.xlsx...")
     try:
@@ -157,10 +160,11 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 logger.debug("\n[E5] Поиск и загрузка весов нейросети...")
 
 try:
+
     # 1. Пытаемся найти локальную папку
     if os.path.exists(LOCAL_MODEL_DIR) and os.path.isdir(LOCAL_MODEL_DIR):
         logger.debug(f"Найдена локальная модель. Загрузка из '{LOCAL_MODEL_DIR}'...")
-        embed_model = SentenceTransformer(LOCAL_MODEL_DIR, device=device)
+        embed_model = SentenceTransformer(str(LOCAL_MODEL_DIR), device=device)
         
     # 2. Если папки нет, качаем/берем из кэша Hugging Face
     else:
@@ -183,9 +187,29 @@ if not df.empty:
             
         MASTERS_MAP[b_type] = subset
         
-        tokenized_corpus = [get_stems(doc) for doc in subset]
+        #tokenized_corpus = [get_stems(doc) for doc in subset]
+        #ENGINES_MAP[b_type] = BM25Okapi(tokenized_corpus)
+        # =========================================================
+        # 🔥 ФИКС: ОБОГАЩАЕМ BM25 СИНОНИМАМИ ИЗ JSON
+        # =========================================================
+        tokenized_corpus = []
+        for work_name in subset:
+            # 1. Берем официальное название из 1С
+            enriched_text = str(work_name)
+            
+            # 2. Подмешиваем весь сленг из works_synonyms.json (если он есть)
+            syns = WORK_SYNONYMS.get(work_name)
+            if syns:
+                if isinstance(syns, list):
+                    enriched_text += " " + " ".join(syns)
+                elif isinstance(syns, str):
+                    enriched_text += " " + syns
+                    
+            # 3. Отдаем эту "солянку" стеммеру. Теперь BM25 знает все варианты!
+            tokenized_corpus.append(get_stems(enriched_text))
+            
         ENGINES_MAP[b_type] = BM25Okapi(tokenized_corpus)
-        
+        # =========================================================
         passage_texts = ["passage: " + str(w) for w in subset]
         try:
             with torch.no_grad():
@@ -248,7 +272,6 @@ def search_works_bm25(query_text: str, bike_type: str = "Электро") -> Lis
     
     to_idx = BASE_TO_MAP.get(bike_type)
     master = MASTERS_MAP.get(bike_type)
-    
     #КОСТЫЛЬ ТО 
     if to_idx is not None and master:
         t = " " + clean_query.lower() + " "
@@ -268,7 +291,7 @@ def search_works_bm25(query_text: str, bike_type: str = "Электро") -> Lis
 
     engine = ENGINES_MAP.get(bike_type)
     works_embeddings = EMBEDDINGS_MAP.get(bike_type)
-    print(engine, master,works_embeddings)
+
     if engine and master and works_embeddings is not None:
         stream_stems = get_stems(clean_query, is_user_query=True)
         logger.debug(f"[STEMS] Корни слов запроса: {stream_stems}")
@@ -298,11 +321,11 @@ def search_works_bm25(query_text: str, bike_type: str = "Электро") -> Lis
             if slice_texts:
                 with torch.no_grad():
                     slice_vectors = embed_model.encode(slice_texts, convert_to_tensor=True, show_progress_bar=False)
-            
+
             #СКОРИНГ КАНДИДАТОВ
             candidates = []
             vector_lookup_idx = 0
-            
+
             for idx, (stem_slice, start_idx, end_idx) in enumerate(all_ngrams):
                 if idx not in valid_ngram_indices: continue
                 n_words = len(stem_slice)
@@ -333,7 +356,7 @@ def search_works_bm25(query_text: str, bike_type: str = "Электро") -> Lis
             # по порядку появления в речи (возрастание start_idx), чтобы не ломать хронологию!
             candidates.sort(key=lambda x: (-x[0], x[2]))
             used_mask = [False] * len(stream_stems)
-            print(candidates)
+
             temporary_basket = []
             
             logger.debug(f"[HYBRID X-RAY SCORES] Кандидаты:")
@@ -347,7 +370,7 @@ def search_works_bm25(query_text: str, bike_type: str = "Электро") -> Lis
                     for i in range(start, end): used_mask[i] = True
                     # Сохраняем кортеж (позиция_в_речи, работа), позволяя одинаковым работам существовать в разных частях речи!
                     temporary_basket.append((start, work_name))
-            print(temporary_basket)
+
             # --- ЭТАП 2: ХРОНОЛОГИЧЕСКИЙ РАЗВОРОТ ---
             all_found_items = final_basket + temporary_basket
             all_found_items.sort(key=lambda x: x[0])
@@ -358,7 +381,7 @@ def search_works_bm25(query_text: str, bike_type: str = "Электро") -> Lis
                 logger.debug(f"📦 [🚀 ГИБРИДНЫЙ ИТОГ - В ПОРЯДКЕ РЕЧИ] Сборная корзина: {clean_ordered_basket}")
                 logger.debug("#"*60 + "\n")
                 return _apply_speech_multipliers(clean_ordered_basket, query_text)
-    print(final_basket)
+
     if final_basket:
         return _apply_speech_multipliers([work_name for _, work_name in final_basket], query_text)
 
